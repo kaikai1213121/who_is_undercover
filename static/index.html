@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>谁是卧底</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <!-- 登录 -->
+  <section id="screen-login" class="screen active">
+    <div class="card">
+      <h1 class="logo">谁是卧底</h1>
+      <p class="sub">线上多人派对游戏</p>
+      <input id="name-input" type="text" maxlength="20" placeholder="输入你的游戏名字" autocomplete="off" />
+      <button id="btn-join" class="primary">进入游戏</button>
+      <p id="login-error" class="error"></p>
+    </div>
+  </section>
+
+  <!-- 大厅 -->
+  <section id="screen-lobby" class="screen">
+    <div class="card">
+      <h1>游戏大厅</h1>
+      <p id="lobby-status" class="sub"></p>
+      <div id="out-banner" class="out-banner hidden">您已出局</div>
+      <ul id="player-list" class="player-list"></ul>
+      <button id="btn-start" class="primary">开始游戏</button>
+      <p id="lobby-error" class="error"></p>
+    </div>
+  </section>
+
+  <!-- 游戏 -->
+  <section id="screen-game" class="screen">
+    <div class="card">
+      <h1>你的词条</h1>
+      <div id="my-word" class="word"></div>
+      <div id="my-role" class="role"></div>
+      <div class="btn-row">
+        <button id="btn-end-round" class="danger">结束本轮游戏</button>
+        <button id="btn-enter-vote" class="primary">进入投票环节</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 投票 -->
+  <section id="screen-vote" class="screen">
+    <div class="card">
+      <h1>投票环节</h1>
+      <div id="vote-timer" class="timer"></div>
+      <p class="sub">选出你认为是卧底的玩家（每人 1 票）</p>
+      <ul id="vote-list" class="player-list"></ul>
+      <button id="btn-abstain" class="ghost">弃票</button>
+      <p id="vote-done" class="sub hidden">已投票，等待其他玩家…</p>
+    </div>
+  </section>
+
+  <!-- 全屏提示 -->
+  <div id="overlay" class="overlay hidden">
+    <div id="overlay-title" class="overlay-title"></div>
+    <div id="overlay-sub" class="overlay-sub"></div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

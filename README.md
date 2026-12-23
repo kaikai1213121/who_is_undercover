@@ -124,6 +124,88 @@ docker run -d -p 8000:8000 who-is-undercover
 
 访问 http://<服务器地址>:8000 。
 
+## 部署后的运维
+
+> 以下命令均在项目目录（服务器上为你的实际路径）下执行。
+
+### 项目停止后如何再启动
+
+**Docker 方式**（推荐）：
+
+```bash
+docker compose up -d          # 代码有改动时用：docker compose up -d --build
+```
+
+**uvicorn 方式**：
+
+```bash
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+### 停止 / 查看状态 / 查看日志
+
+**Docker**：
+
+```bash
+docker compose down          # 停止（删除容器，保留镜像）
+docker compose ps            # 查看状态
+docker compose logs -f app   # 查看日志（-f 持续跟踪，Ctrl+C 退出）
+```
+
+**uvicorn**：
+
+```bash
+pgrep -af "uvicorn main:app"   # 查看状态
+pkill -f "uvicorn main:app"    # 停止
+```
+
+前台运行时日志直接打印在终端；使用 nohup 后台运行时见下文日志命令。
+
+### 服务器重启后是否自动恢复
+
+- **Docker**：`docker-compose.yml` 已配置 `restart: unless-stopped`，只要 Docker 服务开机自启（`systemctl enable docker`），服务器重启后容器会自动拉起，无需手动干预。
+- **uvicorn / nohup**：不会自动恢复，服务器重启后进程消失，需手动重新启动；需要开机自启用下文的 systemd。
+
+### 后台常驻与开机自启
+
+**nohup（后台常驻，但不随开机自启）**：
+
+```bash
+nohup uvicorn main:app --host 0.0.0.0 --port 8000 > app.log 2>&1 &
+tail -f app.log                 # 查看日志
+pkill -f "uvicorn main:app"     # 停止
+```
+
+**systemd（推荐：开机自启 + 崩溃自恢复）**：
+
+新建 `/etc/systemd/system/who-is-undercover.service`：
+
+```ini
+[Unit]
+Description=Who Is Undercover
+After=network.target
+
+[Service]
+WorkingDirectory=/path/to/Who_is_undercover
+ExecStart=python3 -m uvicorn main:app --host 0.0.0.0 --port 8000
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+> 将 `WorkingDirectory` 改为项目实际路径；若使用虚拟环境，把 `ExecStart` 改为 `/path/to/Who_is_undercover/.venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000`。注意不要加 `--workers`（本项目为单进程内存状态）。
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now who-is-undercover   # 开机自启并立即启动
+sudo systemctl status who-is-undercover          # 查看状态
+sudo journalctl -u who-is-undercover -f          # 查看日志
+sudo systemctl restart who-is-undercover         # 重启
+sudo systemctl stop who-is-undercover            # 停止
+```
+
 ## 运行测试
 
 ```bash

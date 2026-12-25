@@ -185,7 +185,7 @@ class GameRoom:
         if self.phase == LOBBY or player.is_eliminated:
             await self._send(pid, self._lobby_update_message())
         elif self.phase == PLAYING:
-            await self._send(pid, {"type": "game_started", "role": player.role, "word": player.word})
+            await self._send(pid, {"type": "game_started", "word": player.word})
         elif self.phase == VOTING:
             await self._send(pid, self._vote_phase_message(pid))
         elif self.phase == ENDED:
@@ -221,7 +221,7 @@ class GameRoom:
 
             # 各自下发自己的词条
             for pid, p in self.players.items():
-                await self._send(pid, {"type": "game_started", "role": p.role, "word": p.word})
+                await self._send(pid, {"type": "game_started", "word": p.word})
 
     # ------------------------------------------------------------------ 结束本轮
     async def handle_end_round(self, player_id):

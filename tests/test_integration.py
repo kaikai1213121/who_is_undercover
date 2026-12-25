@@ -44,12 +44,12 @@ def test_start_assigns_roles():
         assert roles.count("undercover") == 1
         assert roles.count("civilian") == 3
 
-        # 每个玩家只收到自己的词条
+        # 每个玩家只收到自己的词条，且不泄露身份
         for pid, ws in players:
             msgs = ws.messages("game_started")
             assert len(msgs) == 1
             assert msgs[0]["word"] == room.players[pid].word
-            assert msgs[0]["role"] == room.players[pid].role
+            assert "role" not in msgs[0]
 
     asyncio.run(run())
 
@@ -122,6 +122,9 @@ def test_vote_eliminate_civilian_continues():
         # 出局玩家收到大厅消息
         eliminated_ws = dict(players)[civilian_pid]
         assert eliminated_ws.messages("lobby_update")
+        # 未分胜负时全程不泄露身份
+        all_msgs = [m for _, ws in players for m in ws.sent]
+        assert all("role" not in m for m in all_msgs)
 
     asyncio.run(run())
 
@@ -147,6 +150,8 @@ def test_vote_tie_no_elimination():
         # 平局提示已下发
         all_msgs = [m for _, ws in players for m in ws.sent]
         assert any(m["type"] == "vote_result" and m.get("result") == "tie" for m in all_msgs)
+        # 平票不淘汰、不出现身份
+        assert all("role" not in m for m in all_msgs)
 
     asyncio.run(run())
 
@@ -173,5 +178,15 @@ def test_vote_eliminate_undercover_civilian_wins():
         all_msgs = [m for _, ws in players for m in ws.sent]
         assert any(m["type"] == "game_over" and m["winner"] == "civilian" for m in all_msgs)
         assert any(m["type"] == "show_words" for m in all_msgs)
+        # 只有获胜后才按序揭示：game_over -> show_words（双方词）-> 回大厅
+        go_idx = next(i for i, m in enumerate(all_msgs) if m["type"] == "game_over")
+        sw_idx = next(i for i, m in enumerate(all_msgs) if m["type"] == "show_words")
+        assert go_idx < sw_idx
+        assert any(m["type"] == "lobby_update" for m in all_msgs[sw_idx + 1:])
+        show = all_msgs[sw_idx]
+        assert show["civilian_word"] and show["undercover_word"]
+        # 全程不泄露每个玩家的身份字段，回大厅后身份被清空
+        assert all("role" not in m for m in all_msgs)
+        assert all(p.role is None for p in room.players.values())
 
     asyncio.run(run())

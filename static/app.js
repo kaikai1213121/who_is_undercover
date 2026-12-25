@@ -4,7 +4,6 @@
   var ws = null;
   var playerId = null;
   var myName = "";
-  var myRole = null;
   var myWord = null;
   var hasVoted = false;
   var joined = false;
@@ -29,7 +28,6 @@
     btnStart: document.getElementById("btn-start"),
     lobbyError: document.getElementById("lobby-error"),
     myWord: document.getElementById("my-word"),
-    myRole: document.getElementById("my-role"),
     btnEndRound: document.getElementById("btn-end-round"),
     btnEnterVote: document.getElementById("btn-enter-vote"),
     voteTimer: document.getElementById("vote-timer"),
@@ -137,10 +135,8 @@
         break;
 
       case "game_started":
-        myRole = msg.role;
         myWord = msg.word;
         el.myWord.textContent = myWord;
-        el.myRole.textContent = myRole === "undercover" ? "你的身份：卧底" : "你的身份：平民";
         clearOverlay();
         showScreen("game");
         break;

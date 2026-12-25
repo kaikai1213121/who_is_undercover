@@ -124,6 +124,12 @@ docker run -d -p 8000:8000 who-is-undercover
 
 访问 http://<服务器地址>:8000 。
 
+### 静态资源缓存与版本号
+
+- 首页 HTML 返回 `Cache-Control: no-cache`，浏览器每次都会向服务端校验，保证 HTML 始终最新。
+- `/static/*` 静态资源返回 `Cache-Control: public, max-age=300, must-revalidate`，并保留 ETag / Last-Modified，未变化时走 304。
+- `index.html` 中 `app.js` / `style.css` 的引用带 `?v=__BUILD_VERSION__`，Docker 构建时由 `Dockerfile` 的 `sed` 替换为当前 epoch 秒，实现发布即变版本号、客户端不命中旧缓存。
+
 ## 部署后的运维
 
 > 以下命令均在项目目录（服务器上为你的实际路径）下执行。

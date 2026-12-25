@@ -13,15 +13,30 @@ import game_state
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(HERE, "static")
 
+STATIC_CACHE_CONTROL = "public, max-age=300, must-revalidate"
+
+
+class CacheStaticFiles(StaticFiles):
+    """给静态资源补缓存头，仍保留 ETag/Last-Modified 走 304 校验。"""
+
+    def file_response(self, full_path, stat_result, scope, status_code=200):
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        response.headers["Cache-Control"] = STATIC_CACHE_CONTROL
+        return response
+
+
 app = FastAPI(title="谁是卧底")
 room = game_state.GameRoom()
 
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.mount("/static", CacheStaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.get("/")
 async def index():
-    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+    return FileResponse(
+        os.path.join(STATIC_DIR, "index.html"),
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @app.websocket("/ws")

@@ -18,6 +18,11 @@ ENDED = "ended"
 VOTE_SECONDS = 15
 OVERLAY_SECONDS = 3
 
+# 心跳与掉线检测
+HEARTBEAT_INTERVAL = 10.0   # 前端 ping 间隔（秒）
+SWEEP_INTERVAL = 5.0        # 后台扫描间隔（秒）
+STALE_AFTER = 15.0          # 超过该时长未收到 ping 判定离线（秒）
+
 
 @dataclass
 class Player:
@@ -27,6 +32,7 @@ class Player:
     word: Optional[str] = None
     is_eliminated: bool = False
     connected: bool = True
+    last_seen: float = 0.0
 
     def to_public(self):
         return {"id": self.id, "name": self.name, "eliminated": self.is_eliminated}
@@ -77,6 +83,7 @@ class GameRoom:
         self._epoch = 0
         self._last_winner = None
         self._lock = asyncio.Lock()
+        self._sweeper_task = None
 
     # ------------------------------------------------------------------ 工具
     def _can_start(self):
@@ -138,14 +145,22 @@ class GameRoom:
     async def handle_join(self, ws, name, token):
         """返回 player_id；若被拒绝则返回 None（调用方应关闭连接）。"""
         async with self._lock:
+            now = asyncio.get_running_loop().time()
+
             # 重连：token 命中既有玩家
             if token and token in self.players:
                 player = self.players[token]
                 player.connected = True
+                player.last_seen = now
                 self.connections[token] = ws
                 await self._send(token, {"type": "joined", "player_id": token, "name": player.name})
                 await self._send_state(token)
                 return token
+
+            # token 未命中：已失效，让前端清除本地会话重新输入昵称
+            if token:
+                await self._send_ws(ws, {"type": "error", "code": "invalid_token", "message": "会话已失效，请重新输入昵称"})
+                return None
 
             # 新玩家：仅在大厅阶段允许进入
             if self.phase != LOBBY:
@@ -158,14 +173,17 @@ class GameRoom:
                 return None
 
             pid = uuid.uuid4().hex
-            self.players[pid] = Player(id=pid, name=name)
+            self.players[pid] = Player(id=pid, name=name, last_seen=now)
             self.connections[pid] = ws
             await self._send(pid, {"type": "joined", "player_id": pid, "name": name})
             await self._broadcast(self._lobby_update_message())
             return pid
 
-    async def handle_disconnect(self, pid):
+    async def handle_disconnect(self, pid, ws=None):
         async with self._lock:
+            # 旧连接的迟到断开：忽略，避免误删已重连的新连接
+            if ws is not None and self.connections.get(pid) is not ws:
+                return
             player = self.players.get(pid)
             if player is None:
                 return
@@ -190,6 +208,69 @@ class GameRoom:
             await self._send(pid, self._vote_phase_message(pid))
         elif self.phase == ENDED:
             await self._send(pid, {"type": "game_over", "winner": self._last_winner})
+
+    # -------------------------------------------------------------- 掉线检测
+    def _offline_pids_locked(self):
+        now = asyncio.get_running_loop().time()
+        return [
+            pid for pid, p in self.players.items()
+            if not p.connected or (now - p.last_seen) > STALE_AFTER
+        ]
+
+    def _purge_offline_locked(self):
+        """回大厅时移除所有已离线（断连或心跳超时）的玩家。"""
+        for pid in self._offline_pids_locked():
+            self.players.pop(pid, None)
+            self.connections.pop(pid, None)
+
+    def _mark_stale_offline_locked(self):
+        """执行一次离线扫描：大厅中移除离线玩家，对局中仅标记掉线保留座位。"""
+        lobby_removed = False
+        for pid in self._offline_pids_locked():
+            player = self.players.get(pid)
+            if player is None:
+                continue
+            self.connections.pop(pid, None)
+            if self.phase == LOBBY:
+                self.players.pop(pid, None)
+                lobby_removed = True
+            else:
+                player.connected = False
+        return lobby_removed
+
+    async def handle_ping(self, pid):
+        async with self._lock:
+            player = self.players.get(pid)
+            if player is None:
+                return
+            player.last_seen = asyncio.get_running_loop().time()
+            await self._send(pid, {"type": "pong"})
+
+    async def sweep_once(self):
+        async with self._lock:
+            lobby_removed = self._mark_stale_offline_locked()
+            if lobby_removed:
+                await self._broadcast(self._lobby_update_message())
+
+    def start_sweeper(self):
+        if self._sweeper_task is None or self._sweeper_task.done():
+            self._sweeper_task = asyncio.create_task(self._sweeper_loop())
+
+    async def stop_sweeper(self):
+        task = self._sweeper_task
+        if task is None:
+            return
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        self._sweeper_task = None
+
+    async def _sweeper_loop(self):
+        while True:
+            await asyncio.sleep(SWEEP_INTERVAL)
+            await self.sweep_once()
 
     # ------------------------------------------------------------------ 开始
     async def handle_start(self, player_id):
@@ -368,9 +449,7 @@ class GameRoom:
             p.word = None
             p.is_eliminated = False
 
-        # 大厅中清理已掉线的玩家
-        for pid in [pid for pid, p in self.players.items() if not p.connected]:
-            self.players.pop(pid, None)
-            self.connections.pop(pid, None)
+        # 大厅中清理已掉线的玩家（含心跳超时）
+        self._purge_offline_locked()
 
         await self._broadcast(self._lobby_update_message())

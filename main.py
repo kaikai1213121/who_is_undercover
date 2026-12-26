@@ -3,6 +3,7 @@
 
 import json
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
@@ -25,8 +26,17 @@ class CacheStaticFiles(StaticFiles):
         return response
 
 
-app = FastAPI(title="谁是卧底")
 room = game_state.GameRoom()
+
+
+@asynccontextmanager
+async def lifespan(app):
+    room.start_sweeper()
+    yield
+    await room.stop_sweeper()
+
+
+app = FastAPI(title="谁是卧底", lifespan=lifespan)
 
 app.mount("/static", CacheStaticFiles(directory=STATIC_DIR), name="static")
 
@@ -55,7 +65,9 @@ async def websocket_endpoint(websocket: WebSocket):
             if mtype == "join":
                 player_id = await room.handle_join(websocket, msg.get("name"), msg.get("token"))
                 if player_id is None:
-                    break  # 被拒绝（如游戏已在进行）
+                    break  # 被拒绝（如游戏已在进行 / 会话失效）
+            elif mtype == "ping":
+                await room.handle_ping(player_id)
             elif mtype == "start_game":
                 await room.handle_start(player_id)
             elif mtype == "enter_voting":
@@ -68,4 +80,4 @@ async def websocket_endpoint(websocket: WebSocket):
         pass
     finally:
         if player_id:
-            await room.handle_disconnect(player_id)
+            await room.handle_disconnect(player_id, websocket)

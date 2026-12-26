@@ -10,6 +10,7 @@
   var rejected = false;
   var voteInterval = null;
   var reconnectTimer = null;
+  var heartbeatInterval = null;
 
   var token = localStorage.getItem("wiu_token") || "";
   var storedName = localStorage.getItem("wiu_name") || "";
@@ -97,6 +98,7 @@
         clearInterval(voteInterval);
         voteInterval = null;
       }
+      stopHeartbeat();
       if (joined && !rejected) {
         scheduleReconnect();
       } else if (!joined) {
@@ -113,6 +115,20 @@
     }, 1500);
   }
 
+  function startHeartbeat() {
+    stopHeartbeat();
+    heartbeatInterval = setInterval(function () {
+      send({ type: "ping" });
+    }, 10000);
+  }
+
+  function stopHeartbeat() {
+    if (heartbeatInterval) {
+      clearInterval(heartbeatInterval);
+      heartbeatInterval = null;
+    }
+  }
+
   function handleMessage(msg) {
     switch (msg.type) {
       case "joined":
@@ -122,6 +138,7 @@
         token = playerId;
         localStorage.setItem("wiu_token", token);
         localStorage.setItem("wiu_name", myName);
+        startHeartbeat();
         break;
 
       case "lobby_update":
@@ -130,6 +147,14 @@
 
       case "error":
         rejected = true;
+        if (msg.code === "invalid_token") {
+          localStorage.removeItem("wiu_token");
+          localStorage.removeItem("wiu_name");
+          token = "";
+          storedName = "";
+          myName = "";
+          el.nameInput.value = "";
+        }
         setError(msg.message || "出错了");
         showScreen("login");
         break;

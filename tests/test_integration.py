@@ -190,3 +190,123 @@ def test_vote_eliminate_undercover_civilian_wins():
         assert all(p.role is None for p in room.players.values())
 
     asyncio.run(run())
+
+
+def test_disconnect_during_game_keeps_seat():
+    async def run():
+        room = GameRoom()
+        players = await join_n(room, 4)
+        await room.handle_start(players[0][0])
+
+        pid, ws = players[1]
+        await room.handle_disconnect(pid, ws)
+        assert pid in room.players
+        assert room.players[pid].connected is False
+
+        # 进入投票后，掉线玩家仍在名单中（保留座位，可被投票）
+        await room.handle_enter_voting(players[0][0])
+        vp = dict(players)[players[0][0]].messages("vote_phase")
+        assert vp
+        assert pid in [p["id"] for p in vp[-1]["players"]]
+
+    asyncio.run(run())
+
+
+def test_reset_to_lobby_purges_offline_keeps_online():
+    async def run():
+        room = GameRoom()
+        players = await join_n(room, 4)
+        await room.handle_start(players[0][0])
+
+        offline_pid, offline_ws = players[1]
+        await room.handle_disconnect(offline_pid, offline_ws)
+
+        await room.handle_end_round(players[0][0])
+        assert room.phase == LOBBY
+        assert offline_pid not in room.players
+
+        # 在线玩家保留
+        for pid, _ in players:
+            if pid != offline_pid:
+                assert pid in room.players
+
+        # 出局状态与身份已清空
+        for p in room.players.values():
+            assert p.role is None and p.word is None and p.is_eliminated is False
+
+        # 广播名单不含离线玩家
+        lobby_msgs = dict(players)[players[0][0]].messages("lobby_update")
+        assert lobby_msgs
+        listed = [p["id"] for p in lobby_msgs[-1]["players"]]
+        assert offline_pid not in listed
+        for pid, _ in players:
+            if pid != offline_pid:
+                assert pid in listed
+
+    asyncio.run(run())
+
+
+def test_reconnect_stale_disconnect_ignored():
+    async def run():
+        room = GameRoom()
+        players = await join_n(room, 4)
+        await room.handle_start(players[0][0])
+
+        pid, ws_old = players[1]
+        ws_new = FakeWS()
+        new_pid = await room.handle_join(ws_new, "p1", pid)
+        assert new_pid == pid
+        assert room.connections[pid] is ws_new
+
+        # 旧连接的迟到断开应被忽略
+        await room.handle_disconnect(pid, ws_old)
+        assert room.players[pid].connected is True
+        assert room.connections[pid] is ws_new
+
+        # 当前连接断开才生效
+        await room.handle_disconnect(pid, ws_new)
+        assert room.players[pid].connected is False
+
+    asyncio.run(run())
+
+
+def test_heartbeat_timeout_marks_offline_in_game_then_purges_in_lobby():
+    async def run():
+        room = GameRoom()
+        players = await join_n(room, 4)
+        await room.handle_start(players[0][0])
+
+        pid = players[1][0]
+        room.players[pid].last_seen = 0.0
+        await room.sweep_once()
+        # 对局中：仅标记离线，保留座位
+        assert room.players[pid].connected is False
+        assert pid in room.players
+
+        await room.handle_end_round(players[0][0])
+        # 回大厅：清理该离线玩家
+        assert pid not in room.players
+
+    asyncio.run(run())
+
+
+def test_stale_token_rejected():
+    async def run():
+        room = GameRoom()
+        ws = FakeWS()
+        pid = await room.handle_join(ws, "ghost", "deadbeef")
+        assert pid is None
+        assert any(m["type"] == "error" and m.get("code") == "invalid_token" for m in ws.sent)
+
+    asyncio.run(run())
+
+
+def test_sweeper_lifecycle():
+    async def run():
+        room = GameRoom()
+        room.start_sweeper()
+        assert room._sweeper_task is not None
+        await room.stop_sweeper()
+        assert room._sweeper_task is None
+
+    asyncio.run(run())
